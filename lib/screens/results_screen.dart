@@ -1,34 +1,9 @@
 import 'package:flutter/material.dart';
+import '../models/memory_model.dart';
 
 // TODO: Add category-based grouping of search results
 // TODO: Add filtering options (date range, similarity threshold)
 // TODO: Add memory detail view on tap
-
-class SearchResult {
-  final int id;
-  final String rawText;
-  final String summary;
-  final String timestamp;
-  final double similarityScore;
-
-  SearchResult({
-    required this.id,
-    required this.rawText,
-    required this.summary,
-    required this.timestamp,
-    required this.similarityScore,
-  });
-
-  factory SearchResult.fromJson(Map<String, dynamic> json) {
-    return SearchResult(
-      id: json['id'],
-      rawText: json['raw_text'],
-      summary: json['summary'],
-      timestamp: json['timestamp'],
-      similarityScore: json['similarity_score']?.toDouble() ?? 0.0,
-    );
-  }
-}
 
 class ResultsScreen extends StatelessWidget {
   final List<SearchResult> results;
@@ -186,7 +161,7 @@ class ResultsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              result.summary,
+              result.memory.summary,
               style: const TextStyle(fontSize: 16),
             ),
             const SizedBox(height: 12),
@@ -201,9 +176,9 @@ class ResultsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              result.rawText.length > 150
-                  ? '${result.rawText.substring(0, 150)}...'
-                  : result.rawText,
+              result.memory.rawText.length > 150
+                  ? '${result.memory.rawText.substring(0, 150)}...'
+                  : result.memory.rawText,
               style: TextStyle(
                 fontSize: 14,
                 color: Colors.grey.shade700,
@@ -216,14 +191,14 @@ class ResultsScreen extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  _formatTimestamp(result.timestamp),
+                  _formatTimestamp(result.memory.timestamp.toIso8601String()),
                   style: TextStyle(
                     fontSize: 12,
                     color: Colors.grey.shade600,
                   ),
                 ),
                 Text(
-                  'ID: ${result.id}',
+                  'ID: ${result.memory.id}',
                   style: TextStyle(
                     fontSize: 12,
                     color: Colors.grey.shade600,

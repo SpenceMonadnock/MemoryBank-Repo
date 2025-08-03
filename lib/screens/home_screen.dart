@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
-import '../services/voice_service.dart';
-import '../services/api_service.dart';
-import '../services/storage_service.dart';
-import '../screens/results_screen.dart' as results;
-
-// TODO: Add sqflite and path packages for local database storage
-// TODO: Future search integration with stored memories
-// TODO: Add memory list view to display saved memories
+import '../controllers/memory_controller.dart';
+import '../widgets/voice_input_button.dart';
+import '../widgets/memory_input_field.dart';
+import '../widgets/error_dialog.dart';
+import '../screens/search_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -17,159 +14,233 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _textController = TextEditingController();
-  final VoiceService _voiceService = VoiceService();
-  bool _isListening = false;
-  bool _isProcessing = false;
-  bool _isSaving = false;
-  bool _isSearching = false;
-  ProcessedMemory? _processedMemory;
+  final MemoryController _memoryController = MemoryController();
 
   @override
   void initState() {
     super.initState();
-    _initializeVoiceService();
+    _memoryController.initialize();
+    _memoryController.addListener(_onControllerChanged);
   }
 
-  Future<void> _initializeVoiceService() async {
-    await _voiceService.initialize();
+  @override
+  void dispose() {
+    _textController.dispose();
+    _memoryController.removeListener(_onControllerChanged);
+    _memoryController.dispose();
+    super.dispose();
   }
 
-  Future<void> _startVoiceInput() async {
-    if (!_voiceService.isAvailable) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Speech recognition not available')),
-      );
-      return;
-    }
-
-    setState(() {
-      _isListening = true;
-    });
-
-    try {
-      final transcribed = await _voiceService.startListening();
-      setState(() {
-        _textController.text = transcribed;
-        _isListening = false;
-      });
+  void _onControllerChanged() {
+    if (mounted) {
+      setState(() {});
       
-      // Process with AI after voice input
-      if (transcribed.isNotEmpty) {
-        await _processWithAI(transcribed);
+      // Handle error messages with proper error dialogs
+      if (_memoryController.errorMessage.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _showErrorDialog(_memoryController.errorMessage);
+        });
       }
-    } catch (e) {
-      setState(() {
-        _isListening = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: ${e.toString()}')),
+
+      // Show success message for completed operations
+      if (_memoryController.lastOperationSuccess) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _showSuccessMessage();
+        });
+      }
+    }
+  }
+
+  // Show appropriate error dialog based on error content
+  Future<void> _showErrorDialog(String errorMessage) async {
+    // Clear the error from controller first
+    _memoryController.clearError();
+
+    // Determine error type and show appropriate dialog
+    if (errorMessage.toLowerCase().contains('voice') || 
+        errorMessage.toLowerCase().contains('speech') ||
+        errorMessage.toLowerCase().contains('microphone')) {
+      
+      await context.showVoiceError(
+        message: _getFriendlyErrorMessage(errorMessage),
+        technicalDetails: errorMessage,
+        onRetry: () => _onVoicePressed(),
+      );
+      
+    } else if (errorMessage.toLowerCase().contains('database') || 
+               errorMessage.toLowerCase().contains('storage') ||
+               errorMessage.toLowerCase().contains('save')) {
+      
+      await context.showDatabaseError(
+        message: _getFriendlyErrorMessage(errorMessage),
+        technicalDetails: errorMessage,
+        onRetry: () => _retryLastOperation(),
+      );
+      
+    } else if (errorMessage.toLowerCase().contains('network') || 
+               errorMessage.toLowerCase().contains('connection') ||
+               errorMessage.toLowerCase().contains('api')) {
+      
+      await context.showNetworkError(
+        message: _getFriendlyErrorMessage(errorMessage),
+        technicalDetails: errorMessage,
+        onRetry: () => _retryLastOperation(),
+      );
+      
+    } else {
+      // Generic error dialog
+      await context.showErrorDialog(
+        title: 'Something went wrong',
+        message: _getFriendlyErrorMessage(errorMessage),
+        technicalDetails: errorMessage,
+        onRetry: () => _retryLastOperation(),
       );
     }
   }
 
-  Future<void> _processWithAI(String text) async {
-    setState(() {
-      _isProcessing = true;
-    });
-
-    try {
-      final processed = await ApiService.processInput(text);
-      setState(() {
-        _processedMemory = processed;
-        _isProcessing = false;
-      });
-      
-      // Save to local database after AI processing
-      await _saveMemoryToDatabase(processed);
-      
-    } catch (e) {
-      setState(() {
-        _isProcessing = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('AI processing failed: ${e.toString()}')),
-      );
+  // Convert technical error messages to user-friendly ones
+  String _getFriendlyErrorMessage(String technicalError) {
+    if (technicalError.toLowerCase().contains('voice') || 
+        technicalError.toLowerCase().contains('speech')) {
+      return 'Voice input failed. Please check your microphone permissions and try again.';
+    } else if (technicalError.toLowerCase().contains('database') || 
+               technicalError.toLowerCase().contains('storage')) {
+      return 'Unable to save your memory. Please try again.';
+    } else if (technicalError.toLowerCase().contains('network') || 
+               technicalError.toLowerCase().contains('connection')) {
+      return 'Cannot connect to the AI service. Please check your internet connection.';
+    } else if (technicalError.toLowerCase().contains('processing')) {
+      return 'Failed to process your memory with AI. Please try again.';
+    } else {
+      return 'An unexpected error occurred. Please try again.';
     }
   }
 
-  Future<void> _saveMemoryToDatabase(ProcessedMemory memory) async {
-    setState(() {
-      _isSaving = true;
-    });
-
-    try {
-      final id = await StorageService.saveMemory(memory);
-      
-      setState(() {
-        _isSaving = false;
-      });
-      
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Memory saved successfully! (ID: $id)'),
-          backgroundColor: Colors.green,
-        ),
-      );
-      
-    } catch (e) {
-      setState(() {
-        _isSaving = false;
-      });
-      
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to save memory: ${e.toString()}'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
-  }
-
-  Future<void> _onSearchPressed() async {
+  // Retry the last operation based on current state
+  void _retryLastOperation() {
     final text = _textController.text.trim();
     if (text.isNotEmpty) {
-      await _searchMemories(text);
+      _processAndSaveMemory(text);
     }
   }
 
-  Future<void> _searchMemories(String query) async {
-    setState(() {
-      _isSearching = true;
-    });
+  // Show success message
+  void _showSuccessMessage() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(
+              Icons.check_circle,
+              color: Colors.white,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            const Text('Memory saved successfully! 🧠'),
+          ],
+        ),
+        backgroundColor: Colors.green,
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+        action: SnackBarAction(
+          label: 'Great!',
+          textColor: Colors.white,
+          onPressed: () {
+            ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          },
+        ),
+      ),
+    );
+  }
 
+  // Voice input handling with proper error handling
+  Future<void> _onVoicePressed() async {
     try {
-      final searchResults = await ApiService.searchMemories(query);
-      
-      setState(() {
-        _isSearching = false;
-      });
-      
-      // Navigate to results screen
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => results.ResultsScreen(
-            results: searchResults.map((result) => results.SearchResult(
-              id: result.id,
-              rawText: result.rawText,
-              summary: result.summary,
-              timestamp: result.timestamp,
-              similarityScore: result.similarityScore,
-            )).toList(),
-            searchQuery: query,
+      final transcribed = await _memoryController.startVoiceInput();
+      if (transcribed != null && transcribed.isNotEmpty) {
+        _textController.text = transcribed;
+        // Auto-process after voice input for seamless UX
+        await _processAndSaveMemory(transcribed);
+      }
+    } catch (e) {
+      // Error will be handled by controller listener
+      print('Voice input error caught in UI: $e');
+    }
+  }
+
+  // Process text and save to database with error handling
+  Future<void> _onProcessPressed() async {
+    final text = _textController.text.trim();
+    if (text.isNotEmpty) {
+      await _processAndSaveMemory(text);
+    } else {
+      // Show gentle reminder for empty input
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(
+                Icons.info_outline,
+                color: Colors.white,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              const Text('Please enter some text or use voice input'),
+            ],
+          ),
+          backgroundColor: Colors.orange,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
           ),
         ),
       );
+    }
+  }
+
+  // Combined process and save operation with comprehensive error handling
+  Future<void> _processAndSaveMemory(String text) async {
+    try {
+      // Process with AI
+      await _memoryController.processWithAI(text);
+      
+      // Save to database
+      await _memoryController.saveCurrentMemory();
+      
+      // Clear input after successful save
+      if (_memoryController.lastOperationSuccess) {
+        _textController.clear();
+      }
       
     } catch (e) {
-      setState(() {
-        _isSearching = false;
-      });
-      
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Search failed: ${e.toString()}'),
-          backgroundColor: Colors.red,
+      // Error will be handled by controller listener
+      print('Process and save error caught in UI: $e');
+    }
+  }
+
+  // Handle swipe gesture to search screen
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    // If the user swiped from right to left (negative velocity)
+    if (details.primaryVelocity != null && details.primaryVelocity! < -500) {
+      Navigator.push(
+        context,
+        PageRouteBuilder(
+          pageBuilder: (context, animation, secondaryAnimation) => const SearchScreen(),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            const begin = Offset(1.0, 0.0);
+            const end = Offset.zero;
+            const curve = Curves.ease;
+
+            var tween = Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
+
+            return SlideTransition(
+              position: animation.drive(tween),
+              child: child,
+            );
+          },
         ),
       );
     }
@@ -177,191 +248,203 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('MemoryBank'),
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          children: [
-            // Voice input button
+    return GestureDetector(
+      onHorizontalDragEnd: _onHorizontalDragEnd,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('MemoryBank'),
+          backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+          centerTitle: true,
+          elevation: 0,
+          actions: [
+            // Search icon as alternative way to access search
             IconButton(
-              onPressed: _isListening ? null : _startVoiceInput,
-              icon: Icon(
-                _isListening ? Icons.mic : Icons.mic_none,
-                color: _isListening ? Colors.red : null,
-              ),
-              iconSize: 48,
+              icon: const Icon(Icons.search),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const SearchScreen(),
+                  ),
+                );
+              },
+              tooltip: 'Search memories',
             ),
-            if (_isListening)
-              const Padding(
-                padding: EdgeInsets.only(top: 8.0),
-                child: Text(
-                  'Listening...',
-                  style: TextStyle(color: Colors.red),
-                ),
-              ),
-            const SizedBox(height: 20),
-            
-            // Manual text input
-            TextField(
-              controller: _textController,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                labelText: 'Enter your memory or search query',
-                hintText: 'Type here...',
-              ),
-            ),
-            const SizedBox(height: 20),
-            
-            // Action buttons
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          ],
+        ),
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
               children: [
-                // Process with AI button
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: (_isProcessing || _isSaving) ? null : () async {
-                      final text = _textController.text.trim();
-                      if (text.isNotEmpty) {
-                        await _processWithAI(text);
-                      }
-                    },
-                    icon: (_isProcessing || _isSaving)
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.psychology),
-                    label: const Text('Process'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.blue,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                ),
-                
-                const SizedBox(width: 12),
-                
-                // Search button
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isSearching ? null : _onSearchPressed,
-                    icon: _isSearching
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.search),
-                    label: const Text('Search'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            
-            // Saving status indicator
-            if (_isSaving)
-              const Padding(
-                padding: EdgeInsets.only(top: 8.0),
-                child: Text(
-                  'Saving to database...',
-                  style: TextStyle(color: Colors.blue, fontSize: 12),
-                ),
-              ),
-            
-            // AI Processing Results
-            if (_processedMemory != null) ...[
-              const SizedBox(height: 30),
-              const Divider(),
-              const SizedBox(height: 10),
-              
-              // Summary
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'AI Summary',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(_processedMemory!.summary),
-                    ],
-                  ),
-                ),
-              ),
-              
-              // Categories
-              if (_processedMemory!.categories.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12.0),
+                // Welcome message for clean, friendly UX
+                if (!_memoryController.isLoading)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 20),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Categories',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        Icon(
+                          Icons.psychology,
+                          size: 48,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          children: _processedMemory!.categories.map((category) => 
-                            Chip(
-                              label: Text(category),
-                              backgroundColor: Colors.blue.shade100,
-                            ),
-                          ).toList(),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              
-              // Reminder
-              if (_processedMemory!.reminder.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Reminder',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Capture your thoughts',
+                          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          _processedMemory!.reminder,
-                          style: const TextStyle(color: Colors.orange),
+                          'Speak or type to save your memories',
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.7),
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        // Subtle hint about swipe gesture
+                        const SizedBox(height: 8),
+                        Text(
+                          'Swipe left to search →',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.5),
+                            fontSize: 12,
+                          ),
+                          textAlign: TextAlign.center,
                         ),
                       ],
                     ),
                   ),
+                
+                const Spacer(),
+                
+                // Voice input button - primary action
+                VoiceInputButton(
+                  isListening: _memoryController.isListening,
+                  onPressed: _memoryController.isLoading ? null : _onVoicePressed,
                 ),
+                
+                const SizedBox(height: 32),
+                
+                // Text input field
+                MemoryInputField(
+                  controller: _textController,
+                ),
+                
+                const SizedBox(height: 24),
+                
+                // Single Process Button
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton(
+                    onPressed: _memoryController.isLoading ? null : _onProcessPressed,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                      elevation: 2,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: _memoryController.isProcessing || _memoryController.isSaving
+                        ? Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  color: Theme.of(context).colorScheme.onPrimary,
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Text(
+                                _memoryController.isProcessing 
+                                    ? 'Processing...' 
+                                    : 'Saving...',
+                                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  color: Theme.of(context).colorScheme.onPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          )
+                        : Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.save,
+                                size: 20,
+                                color: Theme.of(context).colorScheme.onPrimary,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Save Memory',
+                                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  color: Theme.of(context).colorScheme.onPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+                
+                // Loading indicator when processing
+                if (_memoryController.isLoading)
+                  Container(
+                    padding: const EdgeInsets.only(top: 20),
+                    child: Column(
+                      children: [
+                        Text(
+                          _getLoadingMessage(),
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                
+                const Spacer(),
+                
+                // Subtle hint text at bottom
+                if (!_memoryController.isLoading)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 20),
+                    child: Text(
+                      'Your memories are saved securely on device',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurface.withOpacity(0.5),
+                        fontSize: 12,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
               ],
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  @override
-  void dispose() {
-    _textController.dispose();
-    super.dispose();
+  // Get appropriate loading message based on current state
+  String _getLoadingMessage() {
+    if (_memoryController.isListening) {
+      return 'Listening...';
+    } else if (_memoryController.isProcessing) {
+      return 'Processing with AI...';
+    } else if (_memoryController.isSaving) {
+      return 'Saving memory...';
+    } else if (_memoryController.isSearching) {
+      return 'Searching...';
+    }
+    return 'Processing...';
   }
 }

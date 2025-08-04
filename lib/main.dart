@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'screens/home_screen.dart';
 
 // TODO: Import services when needed
@@ -11,7 +12,9 @@ import 'screens/home_screen.dart';
 // TODO: Import utils when needed
 // import 'utils/constants.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await dotenv.load(fileName: ".env");
   runApp(const MemoryBankApp());
 }
 

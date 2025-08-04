@@ -1,4 +1,4 @@
-name: test
+name: memory_bank
 description: "A new Flutter project."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
@@ -34,7 +34,18 @@ dependencies:
     path: C:/Users/spenc/speech_to_text-7.2.0
   http: ^1.4.0
   sqflite: ^2.4.2
+  sqflite_common_ffi: ^2.3.2
   path: ^1.9.1
+  path_provider: ^2.1.4
+  share_plus: ^11.0.0
+  connectivity_plus: ^6.1.4
+  device_info_plus: ^11.5.0
+  package_info_plus: ^8.3.0
+  flutter_dotenv: ^5.2.1
+  mockito: ^5.5.0
+  build_runner: ^2.6.0
+  test_cov: ^1.0.1
+
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
@@ -42,6 +53,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  http_mock_adapter: ^0.6.1
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
